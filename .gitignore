@@ -1,6 +1,4 @@
-noteforge
+cache/
+output/
 notforge
-r_test
-*.o
-output
-.venv
+.venv/
