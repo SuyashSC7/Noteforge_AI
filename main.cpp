@@ -21,14 +21,9 @@ using namespace std;
 using json= nlohmann::json;
 namespace fs= std::filesystem;
 
-const string PYTHON = "/Users/suyashsudhakarchavan/Desktop/projects/noteforge_ai/.venv/bin/python3";
-const string SCRIPT = "/Users/suyashsudhakarchavan/Desktop/projects/noteforge_ai/extract.py";
 
-const size_t token_budget   = 3000;     // leaves room for the reply under the 8000 per-minute limit
-const size_t RETRIEVE_LIMIT = 3000;
-const size_t SAMPLE_LIMIT   = 4000;
-const size_t CHUNK_CHARS    = 8000;
-const size_t CHUNK_OVERLAP  = 800;
+
+fs::path root_folder;
 
 const fs::path CACHE_FILE = "cache/summaries.json";
 
@@ -56,6 +51,7 @@ set<string> STOP_WORDS = {
     "explain", "describe", "define", "discuss", "write",
     "show", "tell", "provide", "find", "list"
 };
+
 
 //for tracking history
 json history=json::array();
@@ -428,6 +424,52 @@ string askai(const json&history, bool show=true){
     }
     return "";
 }
+
+json ask_with_tools(const json& messages, const json& tools){
+    const char* key = getenv("groq_api");
+    if (key == nullptr){
+        cerr << "no api key\n";
+        return json();
+    }
+
+    json body = {
+        {"model", "openai/gpt-oss-20b"},
+        {"messages", messages},
+        {"tools", tools},
+        {"stream", false}                    // one complete reply, no fragments to reassemble
+    };
+
+    string url = "https://api.groq.com/openai/v1/chat/completions";
+
+    cpr::Response res = cpr::Post(
+        cpr::Url{url},
+        cpr::Header{
+            {"Authorization", string("Bearer ") + key},
+            {"Content-Type", "application/json"}
+        },
+        cpr::Body{body.dump()},
+        cpr::Timeout{120000}
+    );
+
+    if (res.error){
+        cerr << "network error: " << res.error.message << "\n";
+        return json();
+    }
+    if (res.status_code != 200){
+        cerr << "http error " << res.status_code << "\n" << res.text << "\n";
+        return json();
+    }
+
+    try{
+        return json::parse(res.text);
+    }
+    catch (const json::exception& e){
+        cerr << "could not parse the reply: " << e.what() << "\n";
+        return json();
+    }
+}
+
+
 
 string build_excerpts(const vector<size_t>& picked){
     string out = "Excerpts from the user's files:\n\n";
@@ -925,6 +967,12 @@ void quiz(const string& excerpts = ""){
     }
 }
 
+bool is_supported_ext(const fs::path& p){
+    string ext = p.extension().string();
+    transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+    return ext == ".txt" || ext == ".md" || ext == ".pdf" || ext == ".docx" || ext == ".pptx";
+}
+
 
 vector<size_t> select_sample(size_t token_limit){
     vector<size_t> picked;
@@ -965,22 +1013,209 @@ vector<size_t> select_sample(size_t token_limit){
     return picked;
 }
 
+
+bool safe_path(const fs::path& root, const string& requested, fs::path& out){
+    std::error_code ec;
+
+    const fs::path canonical_root= fs::weakly_canonical(root,ec);
+    if(ec){
+        cerr<<"could not find the path for root\n";
+        return false;
+    }
+
+    const fs::path canonical_path= fs::weakly_canonical(root / requested,ec);
+    if(ec){
+        cerr<<"could not find the path for what the model requested\n";
+        return false;
+    }
+
+    const fs::path rel= fs::relative(canonical_path,canonical_root,ec);
+    if (ec || rel.empty() || rel.is_absolute()) return false;
+
+    auto it = rel.begin();
+    if(it == rel.end() || *it == "..") return false; 
+
+    out= canonical_path;
+    return true;
+}
+
+string tool_list_files(){
+    string result;
+    std::error_code ec;
+
+    for (const auto& entry : fs::directory_iterator(root_folder, ec)){
+        string name = entry.path().filename().string();
+        if (name.empty() || name[0] == '.') continue;                 // hidden files like .DS_Store
+        if (!entry.is_regular_file() || !is_supported_ext(entry.path())) continue;
+
+        uintmax_t size = fs::file_size(entry.path(), ec);
+        if (ec) continue;
+        result += name + " (" + to_string(size) + " bytes)\n";
+    }
+
+    if (result.empty()) return "The folder has no supported files.";
+    return result;
+}
+
+
+string run_tool(const string& name, const json& args){
+
+    if (name == "read_file") return tool_read_file(args);
+
+    return "Error: unknown tool '" + name + "'";
+
+}
+
+string tool_read_file(const json& args){
+    // 1. is "path" present and a string? if not: return "Error: missing 'path'"
+    if (!args.contains("path") || !args["path"].is_string()){
+        return "Error: missing 'path'";
+    }
+    string requested = args["path"].get<string>();
+
+    fs::path resolved;
+    if (!safe_path(root_folder, requested, resolved)){
+        return "Error: that path is not allowed";
+    }
+
+    std::error_code ec;
+    if (!fs::exists(resolved, ec))            return "Error: file not found";
+    if (!fs::is_regular_file(resolved, ec))   return "Error: that is not a file";
+
+    string ext = resolved.extension().string();
+    transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+
+    if (is_supported_ext(ext)){
+        return "Error: unsupported file type";
+    }
+    string text = extract_text(resolved) ;
+
+    if (text.empty()) return "Error: no text could be extracted from this file";
+
+    if (text.size() > MAX_TOOL_CHARS){
+        size_t total = text.size();
+        size_t cut = adjust_to_char_boundary(text, MAX_TOOL_CHARS);   // don't split a UTF-8 character
+        text.erase(cut);                                              // remove everything after `cut`
+        text += "\n\n[Truncated: showing the first " + to_string(cut) +
+                " of " + to_string(total) + " characters.]";
+    }
+    return text;
+}
+
+json build_tools(){
+    return json::array({
+        {
+            {"type", "function"},
+            {"function", {
+                {"name", "list_files"},
+                {"description", "List the supported files (pdf, docx, pptx, txt, md) in the user's study folder, with their sizes."},
+                {"parameters", {
+                    {"type", "object"},
+                    {"properties", json::object()}
+                }}
+            }}
+        },
+        {
+            {"type", "function"},
+            {"function", {
+                {"name", "read_file"},
+                {"description", "Read the text of one file in the study folder. Use list_files first to get the exact file name."},
+                {"parameters", {
+                    {"type", "object"},
+                    {"properties", {
+                        {"path", {{"type", "string"}, {"description", "File name, relative to the study folder"}}}
+                    }},
+                    {"required", json::array({"path"})}
+                }}
+            }}
+        }
+    });
+}
+
+
+string run_agent(const string& user_request){
+    json tools = build_tools();                    // returns the tools array (list_files, read_file)
+
+    json messages = json::array({
+        {{"role", "system"}, {"content", AGENT_SYSTEM_PROMPT}},
+        {{"role", "user"},   {"content", user_request}}
+    });
+
+    for (int round = 1; round <= MAX_AGENT_ROUNDS; round++){
+        json reply = ask_with_tools(messages, tools);
+
+        // TODO 1: if reply is null (the call failed), return "Error: the request failed"
+        if (reply.is_null()){
+            cerr<< "Error: the request failed";
+        }
+
+        json msg = reply["choices"][0]["message"];
+
+        // TODO 2: if msg has NO "tool_calls": this is the final answer.
+        //         return msg["content"] as a string (check that it is a string first)
+        if (!msg.contains("tool_calls")){
+            if (msg.contains("content") && msg["content"].is_string()){
+                return msg["content"].get<string>();
+            }
+            return "Error: the model returned no text";
+        }
+
+        messages.push_back(msg);                     // the model's request goes into the history first
+
+        for (const auto& call : msg["tool_calls"]){
+            string name = call["function"]["name"];
+
+            json args = json::object();
+            try{
+                args = json::parse(call["function"]["arguments"].get<string>());
+            }
+            catch (const json::exception& e){
+                cerr << "bad tool arguments: " << e.what() << "\n";
+            }
+
+            cout << "[tool: " << name;
+            if (args.contains("path") && args["path"].is_string())
+                cout << " " << args["path"].get<string>();
+            cout << "]\n";
+
+            string result = run_tool(name, args);
+
+            messages.push_back({
+                {"role", "tool"},
+                {"tool_call_id", call["id"]},
+                {"content", result}
+            });
+        }
+        // the loop now goes round again, and the model sees the tool results
+    }
+
+    return "Stopped: the model used too many tool calls without finishing.";
+}
+
+
 int main(int argc,char* argv[]){
     
     if ( argc<2 ){
         cerr<<"folder for resources not there\n";
         return 1;
     }
-
-    string folder= argv[1];
     
+    string folder= argv[1];
+    root_folder=folder;
+
+
     //checking the name
     if (!fs::exists(folder) || !fs::is_directory(folder)){
         cerr<<"no such folder exist\n";
         return 1;
     }
+
+
     for (size_t idx : select_sample(SAMPLE_LIMIT))
         cout << chunks[idx].filename << " part " << chunks[idx].index << "\n";
+
+
+
     std::cout<<"WELCOME TO NOTEFORGE"<<'\n';
 
     string prompt;
