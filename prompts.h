@@ -89,3 +89,22 @@ inline const std::string SUMMARY_PROMPT =
     "If the excerpt has no useful content, reply with exactly: NO_CONTENT\n"
     "Output only the bullets, with no introduction or closing remarks.";
 
+
+inline const std::string AGENT_SYSTEM_PROMPT =
+"You help the user with the files in their study folder. "
+"Use list_files to get exact file names before reading anything. "
+"You can only list and read files. You cannot rename, move, open or delete anything. "
+"Base your answers on what the tools return, and say so when a file does not contain the answer.";
+
+const string PYTHON = "/Users/suyashsudhakarchavan/Desktop/projects/noteforge_ai/.venv/bin/python3";
+const string SCRIPT = "/Users/suyashsudhakarchavan/Desktop/projects/noteforge_ai/extract.py";
+
+const size_t token_budget   = 3000;     // leaves room for the reply under the 8000 per-minute limit
+const size_t RETRIEVE_LIMIT = 3000;
+const size_t SAMPLE_LIMIT   = 4000;
+const size_t CHUNK_CHARS    = 8000;
+const size_t CHUNK_OVERLAP  = 800;
+const size_t MAX_TOOL_CHARS = 6000;
+const int MAX_AGENT_ROUNDS = 6;
+
+
