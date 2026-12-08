@@ -22,12 +22,16 @@ using json= nlohmann::json;
 namespace fs= std::filesystem;
 
 
+const fs::path OUTPUT_ROOT = "output";
+
 
 fs::path root_folder;
 
 const fs::path CACHE_FILE = "cache/summaries.json";
 
 const fs::path NOTES_CACHE_FILE = "cache/notes.json";
+const string PYTHON = "/Users/suyashsudhakarchavan/Desktop/projects/noteforge_ai/.venv/bin/python3";
+const string SCRIPT = "/Users/suyashsudhakarchavan/Desktop/projects/noteforge_ai/extract.py";
 
 set<string> STOP_WORDS = {
     "the", "and", "for", "are", "what", "which", "that", "this", "with",
@@ -107,7 +111,14 @@ set<string> extract_keywords(const string& question){
 }
 
 
+bool confirm(const string& question){
+    cout << question << " (y/n): " << flush;
+    string answer;
+    if (!getline(cin, answer)) return false;          // input ended: decline
 
+    transform(answer.begin(), answer.end(), answer.begin(), ::tolower);
+    return answer == "y" || answer == "yes";          // anything else: decline
+}
 
 size_t estimate_tokens( const string& text ){
     return text.size()/4;
@@ -441,34 +452,50 @@ json ask_with_tools(const json& messages, const json& tools){
 
     string url = "https://api.groq.com/openai/v1/chat/completions";
 
-    cpr::Response res = cpr::Post(
-        cpr::Url{url},
-        cpr::Header{
-            {"Authorization", string("Bearer ") + key},
-            {"Content-Type", "application/json"}
-        },
-        cpr::Body{body.dump()},
-        cpr::Timeout{120000}
-    );
+    for (int attempt = 1; attempt <= 4; attempt++){
+        cpr::Response res = cpr::Post(
+            cpr::Url{url},
+            cpr::Header{
+                {"Authorization", string("Bearer ") + key},
+                {"Content-Type", "application/json"}
+            },
+            cpr::Body{body.dump()},
+            cpr::Timeout{120000}
+        );
 
-    if (res.error){
-        cerr << "network error: " << res.error.message << "\n";
-        return json();
-    }
-    if (res.status_code != 200){
+        if (res.error){
+            cerr << "network error: " << res.error.message << "\n";
+            return json();                   // not retried here
+        }
+
+        if (res.status_code == 200){
+            try{
+                return json::parse(res.text);
+            }
+            catch (const json::exception& e){
+                cerr << "could not parse the reply: " << e.what() << "\n";
+                return json();
+            }
+        }
+
+        if (res.status_code == 429 && attempt < 4){
+            double retry_after = 0;
+            auto it = res.header.find("retry-after");
+            if (it != res.header.end()){
+                try { retry_after = stod(it->second); } catch (...) {}
+            }
+            int wait = (int)ceil(max((double)(2 * attempt), retry_after + 1));
+            cerr << "rate limited, waiting " << wait << " s (attempt " << attempt << "/4)\n";
+            this_thread::sleep_for(chrono::seconds(wait));
+            continue;                        // try the same request again
+        }
+
+        // any other status (400, 401, 500...) or the last attempt: report and give up
         cerr << "http error " << res.status_code << "\n" << res.text << "\n";
         return json();
     }
-
-    try{
-        return json::parse(res.text);
-    }
-    catch (const json::exception& e){
-        cerr << "could not parse the reply: " << e.what() << "\n";
-        return json();
-    }
+    return json();
 }
-
 
 
 string build_excerpts(const vector<size_t>& picked){
@@ -1044,7 +1071,9 @@ string tool_list_files(){
     std::error_code ec;
 
     for (const auto& entry : fs::directory_iterator(root_folder, ec)){
+
         string name = entry.path().filename().string();
+
         if (name.empty() || name[0] == '.') continue;                 // hidden files like .DS_Store
         if (!entry.is_regular_file() || !is_supported_ext(entry.path())) continue;
 
@@ -1055,15 +1084,6 @@ string tool_list_files(){
 
     if (result.empty()) return "The folder has no supported files.";
     return result;
-}
-
-
-string run_tool(const string& name, const json& args){
-
-    if (name == "read_file") return tool_read_file(args);
-
-    return "Error: unknown tool '" + name + "'";
-
 }
 
 string tool_read_file(const json& args){
@@ -1102,6 +1122,53 @@ string tool_read_file(const json& args){
     return text;
 }
 
+string tool_write_file(const json& args){
+    if (!args.contains("path") || !args["path"].is_string())
+        return "Error: missing 'path'.";
+    if (!args.contains("content") || !args["content"].is_string())
+        return "Error: missing 'content'.";
+
+
+    string content = args["content"].get<string>();
+    if (content.empty()) return "Error: 'content' is empty.";
+    if (content.size() > MAX_WRITE_CHARS) return "Error: content is too long.";
+
+    string path = args["path"].get<string>();
+
+    fs:: path resolved;
+
+    if(!safe_path(OUTPUT_ROOT, path, resolved)){
+        return "access to the folder not allowed";
+    }
+
+    if(resolved.extension()!=".md" && resolved.extension() != ".txt"){
+        return "not allowed to write the file";
+    }
+
+    if(fs::exists(resolved)){
+        return "cant modify file already exsists";
+    }
+
+    cout<< resolved <<'\n';
+
+    cout<< content.substr(0, 300)<<'\n';
+    if (!confirm("Write this file?")) return "The user declined to write this file.";
+
+    if (savetofile(resolved, content)) return "The file was saved: " + path;
+    return "Error: the file could not be written.";
+
+}
+
+string run_tool(const string& name, const json& args){
+    if (name == "list_files") return tool_list_files();
+    if (name == "read_file") return tool_read_file(args);
+
+    if (name == "write_file") return tool_write_file(args);
+
+    return "Error: unknown tool '" + name + "'";
+
+}
+
 json build_tools(){
     return json::array({
         {
@@ -1128,7 +1195,23 @@ json build_tools(){
                     {"required", json::array({"path"})}
                 }}
             }}
+        },
+        {
+            {"type", "function"},
+            {"function", {
+                {"name", "write_file"},
+                {"description", "Create a NEW text file in the study folder. Only .md and .txt files are allowed, existing files are never overwritten, and the user must approve each write."},
+                {"parameters", {
+                    {"type", "object"},
+                    {"properties", {
+                        {"path",    {{"type", "string"}, {"description", "New file name relative to the study folder, ending in .md or .txt"}}},
+                        {"content", {{"type", "string"}, {"description", "The full text to write into the file"}}}
+                    }},
+                    {"required", json::array({"path", "content"})}
+                }}
+            }}
         }
+
     });
 }
 
@@ -1151,6 +1234,7 @@ string run_agent(const string& user_request){
 
         json msg = reply["choices"][0]["message"];
 
+        cerr << "[round " << round << ": " << (msg.contains("tool_calls") ? "tool request" : "final answer") << "]\n";
         // TODO 2: if msg has NO "tool_calls": this is the final answer.
         //         return msg["content"] as a string (check that it is a string first)
         if (!msg.contains("tool_calls")){
@@ -1160,7 +1244,11 @@ string run_agent(const string& user_request){
             return "Error: the model returned no text";
         }
 
-        messages.push_back(msg);                     // the model's request goes into the history first
+
+        json clean = msg;
+        clean.erase("reasoning");                    // drop the model's private thinking before sending it back
+        messages.push_back(clean);
+
 
         for (const auto& call : msg["tool_calls"]){
             string name = call["function"]["name"];
@@ -1179,7 +1267,7 @@ string run_agent(const string& user_request){
             cout << "]\n";
 
             string result = run_tool(name, args);
-
+            cerr << "[result: " << result.substr(0, 300) << "]\n";
             messages.push_back({
                 {"role", "tool"},
                 {"tool_call_id", call["id"]},
@@ -1211,10 +1299,6 @@ int main(int argc,char* argv[]){
     }
 
 
-    for (size_t idx : select_sample(SAMPLE_LIMIT))
-        cout << chunks[idx].filename << " part " << chunks[idx].index << "\n";
-
-
 
     std::cout<<"WELCOME TO NOTEFORGE"<<'\n';
 
@@ -1243,8 +1327,6 @@ int main(int argc,char* argv[]){
         summarize_all_chunks();
     }
 
-    // ---- Task 2 goes here ----
-
     if (!large_mode){
         for (const auto& [name, text] : documents){
             history.push_back({
@@ -1255,10 +1337,7 @@ int main(int argc,char* argv[]){
     }
     else{
         string index = "The user has these files:\n";
-        // TODO: for each (name, text) in documents:
-        //         count how many chunks in `chunks` have that filename
-        //         append "name: N parts\n" to index
-
+        
         for (const auto& [name,text] : documents){
             size_t parts=0;
             for ( const auto& c:chunks){
@@ -1303,12 +1382,8 @@ int main(int argc,char* argv[]){
                 continue;
             }
             else if (prompt == "quiz"){
-                if (large_mode){ 
-                    if (large_mode) quiz(SAMPLE_NOTE + build_excerpts(select_sample(SAMPLE_LIMIT)));
-                 }
-
+                if (large_mode) quiz(SAMPLE_NOTE + build_excerpts(select_sample(SAMPLE_LIMIT))); 
                 else quiz();
-
                 continue;
             }
 
@@ -1318,6 +1393,11 @@ int main(int argc,char* argv[]){
                     generate(paper_prompt, "output/paper.md", ex);
                  }
                 else generate(paper_prompt, "output/paper.md");
+                continue;
+            }
+            else if (prompt.rfind("agent ", 0) == 0){
+                cout << "### AGENT BRANCH REACHED ###\n";
+                cout << run_agent(prompt.substr(6)) << "\n";
                 continue;
             }
 
