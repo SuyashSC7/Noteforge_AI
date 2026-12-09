@@ -1102,10 +1102,8 @@ string tool_read_file(const json& args){
     if (!fs::exists(resolved, ec))            return "Error: file not found";
     if (!fs::is_regular_file(resolved, ec))   return "Error: that is not a file";
 
-    string ext = resolved.extension().string();
-    transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
 
-    if (is_supported_ext(ext)){
+    if (!is_supported_ext(resolved)){
         return "Error: unsupported file type";
     }
     string text = extract_text(resolved) ;
@@ -1138,11 +1136,11 @@ string tool_write_file(const json& args){
     fs:: path resolved;
 
     if(!safe_path(OUTPUT_ROOT, path, resolved)){
-        return "access to the folder not allowed";
+        return "Error: that path is not allowed.";
     }
 
     if(resolved.extension()!=".md" && resolved.extension() != ".txt"){
-        return "not allowed to write the file";
+        return "Error: only .md and .txt files can be written.";
     }
 
     if(fs::exists(resolved)){
@@ -1200,7 +1198,7 @@ json build_tools(){
             {"type", "function"},
             {"function", {
                 {"name", "write_file"},
-                {"description", "Create a NEW text file in the study folder. Only .md and .txt files are allowed, existing files are never overwritten, and the user must approve each write."},
+                {"description", "Create a NEW text file in the output folder. Only .md and .txt files are allowed and existing files are never overwritten. The program itself asks the user to approve each write, so do NOT ask the user for permission or confirmation first. Just call this tool."},
                 {"parameters", {
                     {"type", "object"},
                     {"properties", {
