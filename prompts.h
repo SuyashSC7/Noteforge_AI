@@ -105,7 +105,7 @@ inline const std::string AGENT_SYSTEM_PROMPT =
 
 
 
-const size_t token_budget   = 3000;     // leaves room for the reply under the 8000 per-minute limit
+const size_t token_budget   = 20000;   
 const size_t RETRIEVE_LIMIT = 3000;
 const size_t SAMPLE_LIMIT   = 4000;
 const size_t CHUNK_CHARS    = 8000;

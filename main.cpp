@@ -1130,10 +1130,9 @@ string tool_write_file(const json& args){
     string content = args["content"].get<string>();
     if (content.empty()) return "Error: 'content' is empty.";
     if (content.size() > MAX_WRITE_CHARS) return "Error: content is too long.";
-
-    string path = args["path"].get<string>();
-
+    
     fs:: path resolved;
+    string path = args["path"].get<string>();
 
     if(!safe_path(OUTPUT_ROOT, path, resolved)){
         return "Error: that path is not allowed.";
@@ -1157,11 +1156,68 @@ string tool_write_file(const json& args){
 
 }
 
+
+string tool_move_file(const json& args){
+    // 1. "source" and "destination" exist and are strings
+    if (!args.contains("source") || !args["source"].is_string())
+        return "Error: missing 'source'.";
+
+    if (!args.contains("destination") || !args["destination"].is_string())
+        return "Error: missing 'destination'.";
+
+
+    // 2. safe_path on each, against root_folder
+    string path = args["source"].get<string>();
+    string destination = args["destination"].get<string>();
+
+    fs::path resolved;
+    
+    if(!safe_path(root_folder, path, resolved)){
+        return "Error: that path is not allowed.";
+    }
+
+    fs::path d_resolved;
+
+    if(!safe_path(root_folder, destination,d_resolved ))
+        return "Error: the destination path is not allowed.";
+
+    // 3. source exists and is a regular file
+    std::error_code ec;
+    if (!fs::exists(resolved, ec))            return "Error: file not found";
+    if (!fs::is_regular_file(resolved, ec))   return "Error: that is not a file";
+
+
+    // 4. destination does NOT exist
+    if (fs::exists(d_resolved)){
+        return "Error: a file already exists at the destination. Choose a different destination name.";
+    }
+
+    fs::create_directories(d_resolved.parent_path(), ec);
+    if(ec) return "ERROR:" + ec.message();
+
+    cout << "move: " << resolved.string() << "\n  -> " << d_resolved.string() << '\n';
+    if (!confirm("Move this file?")) return "The user declined to move this file.";
+
+    fs::rename(resolved, d_resolved, ec);
+
+    if(ec){
+        return "Error: " + ec.message();
+    }
+
+    return "Moved: " + path + " -> " + destination;
+
+}
+
+
+
 string run_tool(const string& name, const json& args){
     if (name == "list_files") return tool_list_files();
+
     if (name == "read_file") return tool_read_file(args);
 
     if (name == "write_file") return tool_write_file(args);
+
+    if (name == "move_file") return tool_move_file(args);
 
     return "Error: unknown tool '" + name + "'";
 
@@ -1208,6 +1264,21 @@ json build_tools(){
                     {"required", json::array({"path", "content"})}
                 }}
             }}
+        },
+        {
+            {"type", "function"},
+            {"function", {
+                {"name", "move_file"},
+                {"description", "Move or rename ONE file inside the study folder. Both paths are relative to the study folder. The destination must not already exist, and missing destination folders are created. The program itself asks the user to approve each move, so do NOT ask the user for permission first. Just call this tool."},
+                {"parameters", {
+                    {"type", "object"},
+                    {"properties", {
+                        {"source",      {{"type", "string"}, {"description", "Current file name, relative to the study folder"}}},
+                        {"destination", {{"type", "string"}, {"description", "New file path, relative to the study folder"}}}
+                    }},
+                    {"required", json::array({"source", "destination"})}
+                }}
+            }}
         }
 
     });
@@ -1216,7 +1287,7 @@ json build_tools(){
 
 string run_agent(const string& user_request){
     json tools = build_tools();                    // returns the tools array (list_files, read_file)
-
+    cerr << "[debug] tools=" << build_tools().size() << '\n';
     json messages = json::array({
         {{"role", "system"}, {"content", AGENT_SYSTEM_PROMPT}},
         {{"role", "user"},   {"content", user_request}}
@@ -1233,8 +1304,7 @@ string run_agent(const string& user_request){
         json msg = reply["choices"][0]["message"];
 
         cerr << "[round " << round << ": " << (msg.contains("tool_calls") ? "tool request" : "final answer") << "]\n";
-        // TODO 2: if msg has NO "tool_calls": this is the final answer.
-        //         return msg["content"] as a string (check that it is a string first)
+
         if (!msg.contains("tool_calls")){
             if (msg.contains("content") && msg["content"].is_string()){
                 return msg["content"].get<string>();
@@ -1280,7 +1350,7 @@ string run_agent(const string& user_request){
 
 
 int main(int argc,char* argv[]){
-    
+    cout << "build: " << __DATE__ << " " << __TIME__ << '\n';
     if ( argc<2 ){
         cerr<<"folder for resources not there\n";
         return 1;
