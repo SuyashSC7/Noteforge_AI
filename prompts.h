@@ -113,3 +113,4 @@ const size_t CHUNK_OVERLAP  = 800;
 const size_t MAX_TOOL_CHARS = 6000;
 const int MAX_AGENT_ROUNDS = 6;
 const size_t MAX_WRITE_CHARS = 20000;
+const size_t MAX_MOVES = 50;

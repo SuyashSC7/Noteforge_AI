@@ -1171,57 +1171,87 @@ void reload_folder(const string& folder){
 
 }
 
+
 string tool_move_file(const json& args){
-    // 1. "source" and "destination" exist and are strings
-    if (!args.contains("source") || !args["source"].is_string())
-        return "Error: missing 'source'.";
+    // ---------- pass 1: validate every move, touch nothing ----------
+    if (!args.contains("moves") || !args["moves"].is_array() || args["moves"].empty())
+        return "Error: 'moves' must be a non-empty list of {source, destination}.";
 
-    if (!args.contains("destination") || !args["destination"].is_string())
-        return "Error: missing 'destination'.";
+    const json& moves = args["moves"];
+    if (moves.size() > MAX_MOVES)
+        return "Error: too many moves in one request (maximum " + to_string(MAX_MOVES) + ").";
 
-
-    // 2. safe_path on each, against root_folder
-    string path = args["source"].get<string>();
-    string destination = args["destination"].get<string>();
-
-    fs::path resolved;
-    
-    if(!safe_path(root_folder, path, resolved)){
-        return "Error: that path is not allowed.";
-    }
-
-    fs::path d_resolved;
-
-    if(!safe_path(root_folder, destination,d_resolved ))
-        return "Error: the destination path is not allowed.";
-
-    // 3. source exists and is a regular file
+    struct Move { fs::path from, to; string src, dst; };
+    vector<Move> plan;
+    set<string> sources, destinations;
     std::error_code ec;
-    if (!fs::exists(resolved, ec))            return "Error: file not found";
-    if (!fs::is_regular_file(resolved, ec))   return "Error: that is not a file";
 
+    for (size_t i = 0; i < moves.size(); i++){
+        const json& m = moves[i];
+        string n = "move " + to_string(i + 1) + ": ";
 
-    // 4. destination does NOT exist
-    if (fs::exists(d_resolved)){
-        return "Error: a file already exists at the destination. Choose a different destination name.";
+        if (!m.is_object() || !m.contains("source") || !m["source"].is_string()
+                           || !m.contains("destination") || !m["destination"].is_string())
+            return "Error: " + n + "needs a text 'source' and a text 'destination'.";
+
+        Move mv;
+        mv.src = m["source"].get<string>();
+        mv.dst = m["destination"].get<string>();
+
+        if (!safe_path(root_folder, mv.src, mv.from))
+            return "Error: " + n + "the source path is not allowed.";
+        if (!safe_path(root_folder, mv.dst, mv.to))
+            return "Error: " + n + "the destination path is not allowed.";
+
+        if (!fs::is_regular_file(mv.from, ec))
+            return "Error: " + n + "the source file was not found, or it is not a regular file.";
+        if (fs::exists(mv.to, ec))
+            return "Error: " + n + "a file already exists at the destination. Choose a different name.";
+        if (mv.from == mv.to)
+            return "Error: " + n + "the source and destination are the same.";
+
+        if (!sources.insert(mv.from.string()).second)
+            return "Error: " + n + "this source file appears in more than one move.";
+        if (!destinations.insert(mv.to.string()).second)
+            return "Error: " + n + "another move already uses this destination.";
+
+        plan.push_back(mv);
     }
 
-    fs::create_directories(d_resolved.parent_path(), ec);
-    if(ec) return "ERROR:" + ec.message();
+    // ---------- pass 2: show the plan, ask once ----------
+    cout << "planned moves (" << plan.size() << "):\n";
+    for (size_t i = 0; i < plan.size(); i++)
+        cout << "  " << i + 1 << ". " << plan[i].src << "  ->  " << plan[i].dst << '\n';
 
-    cout << "move: " << resolved.string() << "\n  -> " << d_resolved.string() << '\n';
-    if (!confirm("Move this file?")) return "The user declined to move this file.";
+    if (!confirm("Apply these moves?"))
+        return "The user declined. Nothing was moved.";
 
-    fs::rename(resolved, d_resolved, ec);
+    // ---------- pass 3: do the moves, report each result ----------
+    string report;
+    size_t done = 0;
 
-    if(ec){
-        return "Error: " + ec.message();
+    for (const Move& mv : plan){
+        fs::create_directories(mv.to.parent_path(), ec);
+        if (ec){
+            report += "FAILED " + mv.src + ": could not create the folder (" + ec.message() + ")\n";
+            ec.clear();
+            continue;
+        }
+
+        fs::rename(mv.from, mv.to, ec);
+        if (ec){
+            report += "FAILED " + mv.src + ": " + ec.message() + "\n";
+            ec.clear();
+            continue;
+        }
+
+        report += "moved " + mv.src + " -> " + mv.dst + "\n";
+        done++;
     }
 
-    reload_folder(root_folder);
+    if (done > 0) reload_folder(root_folder);     // once, at the end
 
-    return "Moved: " + path + " -> " + destination;
-
+    return to_string(done) + " of " + to_string(plan.size()) + " moves done:\n" + report;
 }
 
 
@@ -1285,14 +1315,24 @@ json build_tools(){
             {"type", "function"},
             {"function", {
                 {"name", "move_file"},
-                {"description", "Move or rename ONE file inside the study folder. Both paths are relative to the study folder. The destination must not already exist, and missing destination folders are created. The program itself asks the user to approve each move, so do NOT ask the user for permission first. Just call this tool."},
+                {"description", "Move or rename one or more files inside the study folder. Always pass a list of moves; a single move is a list with one entry. Paths are relative to the study folder. Destinations must not already exist, and missing destination folders are created. Check the file names with list_files first. The program shows the whole plan and asks the user for approval once, so do NOT ask the user for permission first. Just call this tool."},
                 {"parameters", {
                     {"type", "object"},
                     {"properties", {
-                        {"source",      {{"type", "string"}, {"description", "Current file name, relative to the study folder"}}},
-                        {"destination", {{"type", "string"}, {"description", "New file path, relative to the study folder"}}}
+                        {"moves", {
+                            {"type", "array"},
+                            {"description", "The moves to make"},
+                            {"items", {
+                                {"type", "object"},
+                                {"properties", {
+                                    {"source",      {{"type", "string"}, {"description", "Current file path"}}},
+                                    {"destination", {{"type", "string"}, {"description", "New file path"}}}
+                                }},
+                                {"required", json::array({"source", "destination"})}
+                            }}
+                        }}
                     }},
-                    {"required", json::array({"source", "destination"})}
+                    {"required", json::array({"moves"})}
                 }}
             }}
         }
