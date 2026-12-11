@@ -27,6 +27,7 @@ struct AiResult{
     double retry_after =0;
 };
 
+//api call
 AiResult askai_once(const json& history, bool show = true){
     
     const char* key= getenv("groq_api");        //key in the envirnment variable of system
