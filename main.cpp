@@ -15,7 +15,7 @@
 #include <thread>
 #include <chrono>
 #include <cstdint>
-#include "prompts.h"
+#include "config.h"
 #include "shell.h"
 #include "extract.h"
 #include "api.h"
