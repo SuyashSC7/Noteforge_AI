@@ -57,6 +57,9 @@ set<string> STOP_WORDS = {
 };
 
 
+
+json agent_msgs = json::array();
+
 //for tracking history
 json history=json::array();
 
@@ -1156,6 +1159,17 @@ string tool_write_file(const json& args){
 
 }
 
+void reload_folder(const string& folder){
+    vector<fs::path> files=findtextfile(folder);
+    documents.clear();
+
+    for(auto &file : files){
+        readfile(file);
+    }
+
+    cout << "total tokens spend : " << total_token << " , budget : " << token_budget << "\n" ;
+
+}
 
 string tool_move_file(const json& args){
     // 1. "source" and "destination" exist and are strings
@@ -1203,6 +1217,8 @@ string tool_move_file(const json& args){
     if(ec){
         return "Error: " + ec.message();
     }
+
+    reload_folder(root_folder);
 
     return "Moved: " + path + " -> " + destination;
 
@@ -1287,18 +1303,20 @@ json build_tools(){
 
 string run_agent(const string& user_request){
     json tools = build_tools();                    // returns the tools array (list_files, read_file)
-    cerr << "[debug] tools=" << build_tools().size() << '\n';
-    json messages = json::array({
-        {{"role", "system"}, {"content", AGENT_SYSTEM_PROMPT}},
-        {{"role", "user"},   {"content", user_request}}
-    });
+
+    json messages = json::array();
+
+    messages.push_back({{"role", "system"}, {"content", AGENT_SYSTEM_PROMPT}});
+
+    for (const auto& m : agent_msgs) messages.push_back(m);
+
+    messages.push_back({{"role", "user"}, {"content", user_request}});
 
     for (int round = 1; round <= MAX_AGENT_ROUNDS; round++){
         json reply = ask_with_tools(messages, tools);
 
-        // TODO 1: if reply is null (the call failed), return "Error: the request failed"
         if (reply.is_null()){
-            cerr<< "Error: the request failed";
+            return "Error: the request failed";
         }
 
         json msg = reply["choices"][0]["message"];
@@ -1307,7 +1325,13 @@ string run_agent(const string& user_request){
 
         if (!msg.contains("tool_calls")){
             if (msg.contains("content") && msg["content"].is_string()){
-                return msg["content"].get<string>();
+
+                string answer = msg["content"].get<string>();
+                
+                agent_msgs.push_back({{"role", "user"},      {"content", user_request}});
+                agent_msgs.push_back({{"role", "assistant"}, {"content", answer}});
+
+                return answer;
             }
             return "Error: the model returned no text";
         }
@@ -1342,11 +1366,14 @@ string run_agent(const string& user_request){
                 {"content", result}
             });
         }
+
         // the loop now goes round again, and the model sees the tool results
     }
 
     return "Stopped: the model used too many tool calls without finishing.";
 }
+
+
 
 
 int main(int argc,char* argv[]){
@@ -1379,13 +1406,7 @@ int main(int argc,char* argv[]){
 
 
     //for file reading
-    vector<fs::path> files=findtextfile(folder);
-
-    for(auto &file : files){
-        readfile(file);
-    }
-
-    cout << "total tokens spend : " << total_token << " , budget : " << token_budget << "\n" ;
+    reload_folder(folder);
 
 
     bool large_mode = total_token > token_budget;
@@ -1437,13 +1458,16 @@ int main(int argc,char* argv[]){
 
 
         else{
-            if (prompt=="clear"){
+            if (prompt == "clear"){
 
-                history=base;
+                history = base;
+                agent_msgs = json::array();
+
                 std::cout<<"HISTORY CLEARED"<<'\n';
 
                 continue;
             }
+
             else if (prompt == "notes"){
                 if (large_mode) generate_notes_large();
                 else generate(notes_prompt, "output/notes.md");
@@ -1463,9 +1487,23 @@ int main(int argc,char* argv[]){
                 else generate(paper_prompt, "output/paper.md");
                 continue;
             }
+            
             else if (prompt.rfind("agent ", 0) == 0){
-                cout << "### AGENT BRANCH REACHED ###\n";
-                cout << run_agent(prompt.substr(6)) << "\n";
+                cout << "### AGENT MODE (type 'back' to leave) ###\n";
+                cout << "AGENT: " << run_agent(prompt.substr(6)) << '\n';
+
+                while (true){
+                    string agent_prompt;
+                    cout << "agent> ";
+
+                    if (!getline(cin, agent_prompt)) break;
+
+                    if (agent_prompt == "back") break;
+
+                    if (agent_prompt.empty()) continue;
+
+                    cout << "AGENT: " << run_agent(agent_prompt) << '\n';
+                }
                 continue;
             }
 
