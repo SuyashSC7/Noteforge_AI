@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstdint>
 #include "prompts.h"
+#include "shell.h"
 
 using namespace std;
 using json= nlohmann::json;
@@ -249,29 +250,6 @@ vector<string> chunk_text( const string& text , size_t max_chars , size_t overla
 
 }
 
-
-bool savetofile(const fs::path& path , const string& text){
-    std::error_code ec;
-
-    if (!path.parent_path().empty()){
-        fs::create_directories(path.parent_path(),ec);
-
-        if (ec){
-            cerr << "could not create folder "<<path.parent_path().string()<<" error : "<<ec.message()<<"\n";
-            return false;
-        }
-    }
-
-    ofstream file(path);
-
-    if (!file){
-        cerr << "could not open the file "<<path.string()<<" for writing.\n";
-        return false;
-    }
-
-    file << text;
-    return file.good();
-}
 
 
 vector<fs::path> findtextfile(const string& folder){
@@ -553,43 +531,6 @@ string chat_with_retrieval(const string& question){
     }
     
     return response;
-}
-
-
-string run_comand(const string& cmd , int& status){
-    FILE* pipe=popen(cmd.c_str(),"r");
-
-    if (!pipe){
-        status=-1;
-        return "";
-    }
-
-    char buf[4096];
-    string output;
-
-    while(fgets(buf,sizeof(buf),pipe)){
-        output += buf;
-    }
-
-
-    status=pclose(pipe);
-
-    return output;
-}
-
-
-string shellquote(const string& s){
-    string out="'";
-    for (char c: s){
-        if ( c== '\'' ){
-            out+="'\\''";
-        }
-        else{
-            out+=c;
-        }
-    }
-    out += "'";
-    return out;
 }
 
 
