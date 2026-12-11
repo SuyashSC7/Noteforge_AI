@@ -17,6 +17,7 @@
 #include <cstdint>
 #include "prompts.h"
 #include "shell.h"
+#include "extract.h"
 
 using namespace std;
 using json= nlohmann::json;
@@ -31,8 +32,6 @@ fs::path root_folder;
 const fs::path CACHE_FILE = "cache/summaries.json";
 
 const fs::path NOTES_CACHE_FILE = "cache/notes.json";
-const string PYTHON = "/Users/suyashsudhakarchavan/Desktop/projects/noteforge_ai/.venv/bin/python3";
-const string SCRIPT = "/Users/suyashsudhakarchavan/Desktop/projects/noteforge_ai/extract.py";
 
 set<string> STOP_WORDS = {
     "the", "and", "for", "are", "what", "which", "that", "this", "with",
@@ -252,28 +251,6 @@ vector<string> chunk_text( const string& text , size_t max_chars , size_t overla
 
 
 
-vector<fs::path> findtextfile(const string& folder){
-    
-    vector<fs::path> files;     //for storing the path
-
-    try{
-        for (const auto& entry : fs::directory_iterator(folder)){   //iterator iterates through all the files
-
-            string ext = entry.path().extension().string();       //for getting the extension 
-            transform( ext.begin(),ext.end(),ext.begin(), ::tolower);
-
-            if (entry.is_regular_file() && (ext==".txt" || ext==".md" || ext == ".pdf" || ext == ".docx" || ext == ".pptx")){
-                files.push_back(entry.path());      //adding path to files vector
-            }
-            
-        }
-    }
-    catch(const fs::filesystem_error& e){
-        cerr<<"could not read folder: "<<e.what()<<"\n";        //error catching
-    }
-
-    return files;
-}
 
 //api call
 AiResult askai_once(const json& history, bool show = true){
@@ -534,50 +511,6 @@ string chat_with_retrieval(const string& question){
 }
 
 
-string extract_text(const fs::path& p) {
-    string ext = p.extension().string();
-    transform( ext.begin(),ext.end(),ext.begin(), ::tolower);
-
-    if (ext == ".txt" || ext == ".md") {
-        ifstream file(p);
-        if (!file) return "";
-
-        stringstream buffer;
-        buffer << file.rdbuf();
-        return buffer.str();
-    }
-
-    else if ( ext == ".pdf"){
-        string cmd = "pdftotext -layout " + shellquote(p.string()) + " -";
-        int status=0;
-        string text = run_comand(cmd , status);
-        
-        if ( status!=0 ){
-            cerr << p.filename().string() << "- pdftotextfailed \n";
-            return "";
-        }
-
-        return text;
-    }
-
-    else if ( ext == ".docx" || ext == ".pptx" ){
-        string cmd = shellquote(PYTHON) + " " + shellquote(SCRIPT) + " " + shellquote(p.string());
-        int status = 0;
-        string text = run_comand( cmd , status );
-        
-        if (status != 0){
-            cerr << p.filename().string() << ": extract.py failed \n";
-            return "" ;
-        }
-
-        return text;
-
-    }
-   
-
-    cerr << p.filename().string() << ": unsupported file\n";
-    return "";
-}
 
 
 void readfile(const fs::path& p) {
@@ -938,11 +871,6 @@ void quiz(const string& excerpts = ""){
     }
 }
 
-bool is_supported_ext(const fs::path& p){
-    string ext = p.extension().string();
-    transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-    return ext == ".txt" || ext == ".md" || ext == ".pdf" || ext == ".docx" || ext == ".pptx";
-}
 
 
 vector<size_t> select_sample(size_t token_limit){
