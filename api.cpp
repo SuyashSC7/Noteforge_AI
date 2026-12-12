@@ -136,6 +136,8 @@ AiResult askai_once(const json& history, bool show = true){
 
     return {full,200,""};
 }
+
+
 string askai(const json&history, bool show=true){
     int wait_seconds=2;
 
@@ -166,6 +168,8 @@ string askai(const json&history, bool show=true){
     }
     return "";
 }
+
+
 json ask_with_tools(const json& messages, const json& tools){
     const char* key = getenv("groq_api");
     if (key == nullptr){

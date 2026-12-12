@@ -36,6 +36,8 @@ vector<fs::path> findtextfile(const string& folder){
 
     return files;
 }
+
+
 string extract_text(const fs::path& p) {
     string ext = p.extension().string();
     transform( ext.begin(),ext.end(),ext.begin(), ::tolower);
@@ -80,6 +82,8 @@ string extract_text(const fs::path& p) {
     cerr << p.filename().string() << ": unsupported file\n";
     return "";
 }
+
+
 bool is_supported_ext(const fs::path& p){
     string ext = p.extension().string();
     transform(ext.begin(), ext.end(), ext.begin(), ::tolower);

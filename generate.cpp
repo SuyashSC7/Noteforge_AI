@@ -53,6 +53,8 @@ void generate(const string& instructions, const fs::path& outfile, const string&
     }
     return;
 }
+
+
 json parsequiz(const string& response){
 
     size_t start= response.find('[');
@@ -75,6 +77,8 @@ json parsequiz(const string& response){
         return json::array();
     }
 }
+
+
 json validate_quiz(const json& questions){
     json clean = json::array();
 
@@ -116,7 +120,9 @@ json validate_quiz(const json& questions){
     }
     return clean;
 }
-// returns 1-4, or 0 if the user quits / input ends
+
+
+
 int readchoice(){
     while (true){
         cout << "your answer (1-4, or q to quit): ";

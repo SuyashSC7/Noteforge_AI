@@ -39,6 +39,8 @@ bool confirm(const string& question){
     transform(answer.begin(), answer.end(), answer.begin(), ::tolower);
     return answer == "y" || answer == "yes";          // anything else: decline
 }
+
+
 bool safe_path(const fs::path& root, const string& requested, fs::path& out){
     std::error_code ec;
 
@@ -63,6 +65,8 @@ bool safe_path(const fs::path& root, const string& requested, fs::path& out){
     out= canonical_path;
     return true;
 }
+
+
 string tool_list_files(){
     string result;
     std::error_code ec;
@@ -82,6 +86,8 @@ string tool_list_files(){
     if (result.empty()) return "The folder has no supported files.";
     return result;
 }
+
+
 string tool_read_file(const json& args){
     // 1. is "path" present and a string? if not: return "Error: missing 'path'"
     if (!args.contains("path") || !args["path"].is_string()){
@@ -115,6 +121,8 @@ string tool_read_file(const json& args){
     }
     return text;
 }
+
+
 string tool_write_file(const json& args){
     if (!args.contains("path") || !args["path"].is_string())
         return "Error: missing 'path'.";
@@ -150,6 +158,9 @@ string tool_write_file(const json& args){
     return "Error: the file could not be written.";
 
 }
+
+
+
 string tool_move_file(const json& args){
     // ---------- pass 1: validate every move, touch nothing ----------
     if (!args.contains("moves") || !args["moves"].is_array() || args["moves"].empty())
@@ -231,6 +242,8 @@ string tool_move_file(const json& args){
 
     return to_string(done) + " of " + to_string(plan.size()) + " moves done:\n" + report;
 }
+
+
 string run_tool(const string& name, const json& args){
     if (name == "list_files") return tool_list_files();
 
@@ -243,6 +256,8 @@ string run_tool(const string& name, const json& args){
     return "Error: unknown tool '" + name + "'";
 
 }
+
+
 json build_tools(){
     return json::array({
         {
@@ -313,6 +328,8 @@ json build_tools(){
 
     });
 }
+
+
 string run_agent(const string& user_request){
     json tools = build_tools();                    // returns the tools array (list_files, read_file)
 

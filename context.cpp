@@ -64,6 +64,8 @@ void add_keywords(string& word, set<string>& keywords){
 
     word.clear();
 }
+
+
 set<string> extract_keywords(const string& question){
     set<string> keywords;
 
@@ -81,13 +83,19 @@ set<string> extract_keywords(const string& question){
 
     return keywords;
 }
+
+
 size_t estimate_tokens( const string& text ){
     return text.size()/4;
 }
+
+
 string to_lower(string s){
     transform(s.begin(),s.end(),s.begin(), ::tolower);
     return s;
 }
+
+
 size_t score_chunk(const Chunk& ch, const set<string>& keywords){
     size_t score=0;
     string name=to_lower(ch.filename);
@@ -105,6 +113,8 @@ size_t score_chunk(const Chunk& ch, const set<string>& keywords){
     return score;
     
 }
+
+
 vector<size_t> retrieve(const string& questions, size_t token_limit){
     set<string> keywords= extract_keywords(questions);
 
@@ -138,12 +148,16 @@ vector<size_t> retrieve(const string& questions, size_t token_limit){
     }
     return picked;
 }
+
+
 size_t adjust_to_char_boundary(const string& text, size_t pos){
     while (pos>0 && pos<text.size() && (static_cast<unsigned char>(text[pos])&0xc0)==0x80){
         pos--;
     }
     return pos;
 }
+
+
 size_t find_cut(const string& text, size_t start, size_t max_chars){
     size_t end = start + max_chars;
     if (end >= text.size()) return text.size();
@@ -164,6 +178,8 @@ size_t find_cut(const string& text, size_t start, size_t max_chars){
 
     return adjust_to_char_boundary(text,end);
 }
+
+
 vector<string> chunk_text( const string& text , size_t max_chars , size_t overlap_chars){
     size_t i = 0;
     vector<string> chunked_text;
@@ -197,6 +213,8 @@ vector<string> chunk_text( const string& text , size_t max_chars , size_t overla
     return chunked_text;
 
 }
+
+
 string build_excerpts(const vector<size_t>& picked){
     string out = "Excerpts from the user's files:\n\n";
     for (size_t idx : picked){
@@ -205,6 +223,8 @@ string build_excerpts(const vector<size_t>& picked){
     }
     return out;
 }
+
+
 string chat_with_retrieval(const string& question){
     vector<size_t> picked = retrieve(question, RETRIEVE_LIMIT);
 
@@ -236,8 +256,7 @@ string chat_with_retrieval(const string& question){
 
     string response = askai(request);
 
-    // TODO: if response is not empty, push the question (role "user") and
-    //       the response (role "assistant") into `history`. Not the excerpts.
+   
     if ( !response.empty() ){
 
         if (!response.empty()){
@@ -249,6 +268,8 @@ string chat_with_retrieval(const string& question){
     
     return response;
 }
+
+
 void readfile(const fs::path& p) {
 
     string text = extract_text(p);
@@ -277,6 +298,8 @@ void readfile(const fs::path& p) {
 
     documents.push_back({p.filename().string(), text});
 }
+
+
 string summarize_chunk(const string& text){
     json messages = json::array({
         {{"role", "system"}, {"content", SUMMARY_PROMPT}},
@@ -285,6 +308,8 @@ string summarize_chunk(const string& text){
 
     return askai(messages, false);       // "" means the call failed
 }
+
+
 string fingerprint(const string& text){
     uint64_t h = 1469598103934665603ULL;     // FNV-1a starting value
     for (unsigned char c : text){
@@ -293,6 +318,8 @@ string fingerprint(const string& text){
     }
     return to_string(h);
 }
+
+
 json load_cache(const fs::path& path){
     ifstream file(path);
     if (!file) return json::object();            // no cache yet is normal, not an error
@@ -308,11 +335,15 @@ json load_cache(const fs::path& path){
         return json::object();
     }
 }
+
+
 void save_cache(const fs::path& path,const json& cache){
    
     savetofile(path,cache.dump(2));
 
 }
+
+
 void summarize_all_chunks(){
     json cache = load_cache(CACHE_FILE);
 
@@ -351,6 +382,8 @@ void summarize_all_chunks(){
     }
 
 }
+
+
 void generate_notes_large(){
     json cache = load_cache(NOTES_CACHE_FILE);
     string output;
@@ -404,6 +437,8 @@ void generate_notes_large(){
     savetofile("output/notes.md", output);
     cout << "notes saved to output/notes.md\n";
 }
+
+
 vector<size_t> select_sample(size_t token_limit){
     vector<size_t> picked;
 
@@ -442,6 +477,8 @@ vector<size_t> select_sample(size_t token_limit){
     }
     return picked;
 }
+
+
 void reload_folder(const string& folder){
     vector<fs::path> files=findtextfile(folder);
     documents.clear();
