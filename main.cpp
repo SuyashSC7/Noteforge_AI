@@ -127,7 +127,8 @@ int main(int argc,char* argv[]){
             }
 
             else if (prompt == "plan"){
-                run_plan();
+                try { run_plan(); }
+                catch (const exception& e){ cerr << "plan failed: " << e.what() << '\n'; }
                 continue;
             }
 

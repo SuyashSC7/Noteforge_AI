@@ -248,6 +248,10 @@ json build_schedule(const json& topics, int days, double hours){
     int study_days = days - revision_days;
 
     vector<double> remaining = allocate_hours(topics, study_days * hours);
+
+    if (remaining.size() != topics.size()) return schedule;
+
+
     size_t i = 0;                       // the topic we are currently placing
 
     for (int d = 1; d <= study_days; d++){
@@ -287,7 +291,7 @@ json build_schedule(const json& topics, int days, double hours){
             for (size_t k = r; k < order.size(); k += revision_days){
                 items.push_back({
                     {"topic", topics[order[k]]["topic"]},
-                    {"source", topics[order[k]["source"]]}
+                    {"source", topics[order[k]]["source"]}
                 });
             }
             if (!items.empty()){
