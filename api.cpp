@@ -28,8 +28,8 @@ struct AiResult{
 };
 
 //api call
-AiResult askai_once(const json& history, bool show = true){
-    
+AiResult askai_once(const json& history, bool show = true,
+                    const string& effort = "", int max_tokens = 0){    
     const char* key= getenv("groq_api");        //key in the envirnment variable of system
 
     if (key==nullptr){
@@ -47,6 +47,8 @@ AiResult askai_once(const json& history, bool show = true){
         {"stream",true}
 
     };
+    if (!effort.empty()) requestBody["reasoning_effort"] = effort;
+    if (max_tokens > 0)  requestBody["max_completion_tokens"] = max_tokens;
 
     string pending;
     string full;
@@ -138,11 +140,12 @@ AiResult askai_once(const json& history, bool show = true){
 }
 
 
-string askai(const json&history, bool show=true){
+string askai(const json& history, bool show = true,
+             const string& effort = "", int max_tokens = 0){
     int wait_seconds=2;
 
     for (int attempt=1; attempt<=4 ; attempt++){
-        AiResult r= askai_once(history,show);
+        AiResult r = askai_once(history, show, effort, max_tokens);
 
         if (r.status==200){
             if (r.text.empty()) cerr << "warning: the model returned an empty reply\n";

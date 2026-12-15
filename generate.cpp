@@ -136,6 +136,8 @@ int readchoice(){
         cout << "please type 1, 2, 3 or 4 (or q to quit)\n";
     }
 }
+
+
 void quiz(const string& excerpts = ""){
     json request = history;
 

@@ -36,3 +36,5 @@ void summarize_all_chunks();
 void generate_notes_large();
 std::vector<std::size_t> select_sample(std::size_t token_limit);
 void reload_folder(const std::string& folder);
+std::string planning_material(std::size_t token_limit);
+std::vector<std::string> document_names();

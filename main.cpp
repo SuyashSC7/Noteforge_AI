@@ -9,6 +9,7 @@
 #include "context.h"
 #include "generate.h"
 #include "agent.h"
+#include "plan.h"
 
 using namespace std;
 using json= nlohmann::json;
@@ -50,10 +51,6 @@ int main(int argc,char* argv[]){
 
     bool large_mode = total_token > token_budget;
 
-    if (large_mode){
-        cout << "folder exceeds budget, summarizing chunks ...\n";
-        summarize_all_chunks();
-    }
 
     if (!large_mode){
         for (const auto& [name, text] : documents){
@@ -83,6 +80,7 @@ int main(int argc,char* argv[]){
     }
 
     json base = history;  
+    
 
     while (true){
 
@@ -112,6 +110,7 @@ int main(int argc,char* argv[]){
                 else generate(notes_prompt, "output/notes.md");
                 continue;
             }
+
             else if (prompt == "quiz"){
                 if (large_mode) quiz(SAMPLE_NOTE + build_excerpts(select_sample(SAMPLE_LIMIT))); 
                 else quiz();
@@ -126,7 +125,16 @@ int main(int argc,char* argv[]){
                 else generate(paper_prompt, "output/paper.md");
                 continue;
             }
-            
+
+            else if (prompt == "plan"){
+                run_plan();
+                continue;
+            }
+
+            else if (prompt == "progress"){ show_progress(); continue; }
+            else if (prompt.rfind("done ", 0) == 0){ set_done(prompt.substr(5), true); continue; }
+            else if (prompt.rfind("undone ", 0) == 0){ set_done(prompt.substr(7), false); continue; }
+                        
             else if (prompt.rfind("agent ", 0) == 0){
                 cout << "### AGENT MODE (type 'back' to leave) ###\n";
                 cout << "AGENT: " << run_agent(prompt.substr(6)) << '\n';

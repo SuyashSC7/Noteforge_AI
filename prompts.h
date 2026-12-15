@@ -104,6 +104,22 @@ inline const std::string AGENT_SYSTEM_PROMPT =
     "a file's contents.";
 
 
+inline const std::string TOPICS_PROMPT =
+    "You are a study planner. From the study material below, extract the list of topics a student must learn. "
+    "Use ONLY the material provided. Do not add topics that are not in it. "
+    "Return ONLY a JSON array, with no text before or after it and no markdown fences. "
+    "Use exactly this shape for each item:\n"
+    R"json([{"topic": "...", "source": "...", "importance": 2}])json"
+    "\n"
+    "Rules:\n"
+    "1. topic: a short, specific name of 2 to 8 words.\n"
+    "2. source: the exact file name the topic comes from, as it appears in the material.\n"
+    "3. importance: a whole number, where 3 means very likely to be asked in an exam, 2 means normal, and 1 means minor or background.\n"
+    "4. Do not list the same topic twice. If two files cover the same topic, list it once and use the first file name.\n"
+    "5. Keep the topics in the order they appear in the material.\n"
+    "6. Return at most 40 topics. If there are more, keep the most important ones.\n"
+    "7. If the material contains no usable study content, return an empty array: []";
+
 
 const size_t token_budget   = 20000;   
 const size_t RETRIEVE_LIMIT = 3000;

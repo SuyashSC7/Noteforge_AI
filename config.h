@@ -15,3 +15,5 @@ const fs::path CACHE_FILE = "cache/summaries.json";
 const fs::path NOTES_CACHE_FILE = "cache/notes.json";
 
 const fs::path OUTPUT_ROOT = "output";
+
+const size_t PLAN_TOKEN_LIMIT = 4000;

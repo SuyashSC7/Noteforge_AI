@@ -480,13 +480,57 @@ vector<size_t> select_sample(size_t token_limit){
 
 
 void reload_folder(const string& folder){
-    vector<fs::path> files=findtextfile(folder);
     documents.clear();
+    chunks.clear();
+    total_token = 0;
 
-    for(auto &file : files){
-        readfile(file);
+    vector<fs::path> files = findtextfile(folder);
+    for (auto &file : files) readfile(file);
+
+    cout << "total tokens: " << total_token << " , budget: " << token_budget << "\n";
+
+    if (total_token > token_budget) summarize_all_chunks();   // cheap: cached by content
+}
+
+
+string planning_material(size_t token_limit){
+    string out;
+    if (documents.empty()) return out;
+
+    // every file gets an equal share of the limit (1 token is about 4 characters)
+    size_t per_file_chars = (token_limit / documents.size()) * 4;
+
+    for (const auto& doc : documents){
+        string block = "FILE: " + doc.first + "\n";
+
+        for (const auto& ch : chunks){
+            if (ch.filename != doc.first || !ch.useful) continue;
+
+            if (!ch.summary.empty()){
+                block += ch.summary + '\n';
+            }
+            else{
+                // no summary yet: use the start of the raw text instead
+                size_t len = min<size_t>(ch.text.size(), 600);
+                len = adjust_to_char_boundary(ch.text, len);
+                block += ch.text.substr(0, len) + '\n';
+            }
+        }
+
+        // keep this file's block inside its share, without splitting a UTF-8 character
+        if (block.size() > per_file_chars){
+            size_t cut = adjust_to_char_boundary(block, per_file_chars);
+            block.erase(cut);
+            block += '\n';
+        }
+
+        out += block + '\n';
     }
+    return out;
+}
 
-    cout << "total tokens spend : " << total_token << " , budget : " << token_budget << "\n" ;
-
+vector<string> document_names(){
+    vector<string> names;
+    for (const auto& d : documents) names.push_back(d.first);
+    return names;
 }
