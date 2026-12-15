@@ -2,3 +2,6 @@ cache/
 output/
 notforge
 .venv/
+resources/
+output/
+.DS_Store
